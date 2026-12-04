@@ -22,6 +22,11 @@ func TestParseArgs(t *testing.T) {
 			want: cliOptions{Query: defaultQuery, File: defaultFile},
 		},
 		{
+			name: "demo",
+			args: []string{"--demo"},
+			want: cliOptions{Query: defaultQuery, File: defaultFile, Demo: true},
+		},
+		{
 			name: "short flags",
 			args: []string{"-q", "What is this?", "-f", "notes.txt"},
 			want: cliOptions{Query: "What is this?", File: "notes.txt"},
@@ -112,7 +117,7 @@ func TestParseArgsHelpPrintsUsage(t *testing.T) {
 		t.Fatalf("got error %v, want flag.ErrHelp", err)
 	}
 	usage := out.String()
-	for _, want := range []string{"Usage: rag", "-q", "-query", "-f", "-file", defaultFile} {
+	for _, want := range []string{"Usage: rag", "-q", "-query", "-f", "-file", defaultFile, "rag --demo"} {
 		if !strings.Contains(usage, want) {
 			t.Errorf("usage does not mention %q:\n%s", want, usage)
 		}

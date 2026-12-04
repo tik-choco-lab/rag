@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/tik-choco-lab/rag/internal/config"
@@ -15,7 +18,6 @@ import (
 
 const (
 	configPath     = "config.json"
-	samplePath     = "sample.txt"
 	dbPath         = "store.json"
 	tableName      = "documents"
 	displayLen     = 20
@@ -23,6 +25,15 @@ const (
 )
 
 func main() {
+	opts, err := parseArgs(filepath.Base(os.Args[0]), os.Args[1:], os.Stderr)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			os.Exit(0)
+		}
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(2)
+	}
+
 	cfg, err := config.LoadConfig(configPath)
 	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
@@ -56,7 +67,7 @@ func main() {
 	}
 	ctx := context.Background()
 
-	rawText, err := content.ReadTextFile(samplePath)
+	rawText, err := content.ReadTextFile(opts.File)
 	if err != nil {
 		log.Fatalf("Failed to read file: %v", err)
 	}
@@ -66,12 +77,12 @@ func main() {
 		"date":    "2024-02-04",
 	}
 
-	err = dataStore.AddDocument(ctx, samplePath, rawText, metadata, cfg.Chunk.Size, cfg.Chunk.Overlap, client.CreateEmbeddings)
+	err = dataStore.AddDocument(ctx, opts.File, rawText, metadata, cfg.Chunk.Size, cfg.Chunk.Overlap, client.CreateEmbeddings)
 	if err != nil {
 		log.Fatalf("Failed to add document: %v", err)
 	}
 
-	query := "RAGのメリットは何ありますか？"
+	query := opts.Query
 	fmt.Printf("\n--- Query: %s ---\n", query)
 
 	queryEmbedding, err := client.CreateEmbedding(ctx, query)

@@ -89,8 +89,10 @@ func CosineSimilarity(v1, v2 []float32) float32 {
 }
 
 type SearchResult struct {
-	Text  string
-	Score float32
+	DocID      string
+	Text       string
+	Score      float32
+	ChunkIndex int // Position in the input to SearchTopK.
 }
 
 func SearchTopK(queryEmbedding []float32, chunks []string, embeddings [][]float32, k int, threshold float32, mmrLambda float32) []SearchResult {
@@ -110,7 +112,7 @@ func SearchTopK(queryEmbedding []float32, chunks []string, embeddings [][]float3
 		var results []SearchResult
 		for _, idx := range candidates {
 			score := CosineSimilarity(queryEmbedding, embeddings[idx])
-			results = append(results, SearchResult{Text: chunks[idx], Score: score})
+			results = append(results, SearchResult{Text: chunks[idx], Score: score, ChunkIndex: idx})
 		}
 
 		slices.SortFunc(results, func(a, b SearchResult) int {
@@ -168,8 +170,9 @@ func SearchTopK(queryEmbedding []float32, chunks []string, embeddings [][]float3
 	var finalResults []SearchResult
 	for _, idx := range selectedIndices {
 		finalResults = append(finalResults, SearchResult{
-			Text:  chunks[idx],
-			Score: CosineSimilarity(queryEmbedding, embeddings[idx]),
+			Text:       chunks[idx],
+			Score:      CosineSimilarity(queryEmbedding, embeddings[idx]),
+			ChunkIndex: idx,
 		})
 	}
 	return finalResults

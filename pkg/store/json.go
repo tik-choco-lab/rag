@@ -85,11 +85,13 @@ func (s *jsonStore) AddDocument(ctx context.Context, docID string, text string, 
 func (s *jsonStore) Search(ctx context.Context, queryEmbedding []float32, options SearchOptions) ([]content.SearchResult, error) {
 	var filteredChunks []string
 	var filteredEmbeddings [][]float32
+	var docIDs []string
 
 	for _, r := range s.records {
 		if s.matchMetadata(r.Metadata, options.Metadata) {
 			filteredChunks = append(filteredChunks, r.Text)
 			filteredEmbeddings = append(filteredEmbeddings, r.Embedding)
+			docIDs = append(docIDs, r.DocID)
 		}
 	}
 
@@ -97,7 +99,11 @@ func (s *jsonStore) Search(ctx context.Context, queryEmbedding []float32, option
 		return nil, nil
 	}
 
-	return content.SearchTopK(queryEmbedding, filteredChunks, filteredEmbeddings, options.TopK, options.Threshold, options.MMRLambda), nil
+	results := content.SearchTopK(queryEmbedding, filteredChunks, filteredEmbeddings, options.TopK, options.Threshold, options.MMRLambda)
+	for i := range results {
+		results[i].DocID = docIDs[results[i].ChunkIndex]
+	}
+	return results, nil
 }
 
 func (s *jsonStore) RecencySearch(ctx context.Context, queryEmbedding []float32, options SearchOptions) ([]content.SearchResult, error) {
@@ -130,17 +136,12 @@ func (s *jsonStore) RecencySearch(ctx context.Context, queryEmbedding []float32,
 	results := content.SearchTopK(queryEmbedding, chunks, embeddings, len(filtered), options.Threshold, 1.0)
 
 	for i := range results {
-		var ts int64
-		for _, r := range filtered {
-			if r.Text == results[i].Text {
-				ts = r.CreatedAt
-				break
-			}
-		}
+		source := filtered[results[i].ChunkIndex]
+		results[i].DocID = source.DocID
 
 		timeScore := float32(0)
 		if maxTS != minTS {
-			timeScore = float32(ts-minTS) / float32(maxTS-minTS)
+			timeScore = float32(source.CreatedAt-minTS) / float32(maxTS-minTS)
 		}
 
 		results[i].Score = (1.0-options.RecencyWeight)*results[i].Score + options.RecencyWeight*timeScore

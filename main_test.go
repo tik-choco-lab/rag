@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tik-choco-lab/rag/internal/config"
+	"github.com/tik-choco-lab/rag/pkg/content"
 )
 
 func TestBuildPostgresDSN(t *testing.T) {
@@ -41,10 +42,32 @@ func TestPrintSearchResultsEmpty(t *testing.T) {
 	if printSearchResults(&out, nil) {
 		t.Fatal("empty search results should skip chat")
 	}
+	if strings.Contains(out.String(), "Sources:") {
+		t.Fatalf("empty search printed sources: %q", out.String())
+	}
 	for _, want := range []string{"No passages matched", "retrieval.threshold", "rephrasing"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("empty search message %q should contain %q", out.String(), want)
 		}
+	}
+}
+
+func TestPrintAnswerSources(t *testing.T) {
+	prefix := strings.Repeat("界", searchSliceLen)
+	results := []content.SearchResult{
+		{DocID: "z.txt", Text: prefix + " omitted from excerpt"},
+		{DocID: "a.txt", Text: "Second passage."},
+	}
+
+	prompt := buildPrompt(results, "What happened?")
+	if !strings.Contains(prompt, results[0].Text+"\n---\n"+results[1].Text+"\n---\n") {
+		t.Fatalf("prompt did not include both passages in order: %q", prompt)
+	}
+	var out strings.Builder
+	printAnswer(&out, "Canned answer.", results)
+	want := "\nAnswer:\nCanned answer.\n\nSources:\n- z.txt: " + prefix + "…\n- a.txt: Second passage.\n"
+	if out.String() != want {
+		t.Fatalf("answer output = %q, want %q", out.String(), want)
 	}
 }
 

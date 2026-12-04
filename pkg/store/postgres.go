@@ -114,7 +114,7 @@ func (s *pgStore) AddDocument(ctx context.Context, docID string, text string, me
 func (s *pgStore) Search(ctx context.Context, queryEmbedding []float32, options SearchOptions) ([]content.SearchResult, error) {
 	where, args := s.buildWhere(options.Metadata)
 	query := fmt.Sprintf(`
-		SELECT content, 1 - (embedding <=> $1) as score
+		SELECT doc_id, content, 1 - (embedding <=> $1) as score
 		FROM %s
 		%%s
 		ORDER BY embedding <=> $1
@@ -133,7 +133,7 @@ func (s *pgStore) Search(ctx context.Context, queryEmbedding []float32, options 
 	var results []content.SearchResult
 	for rows.Next() {
 		var res content.SearchResult
-		if err := rows.Scan(&res.Text, &res.Score); err != nil {
+		if err := rows.Scan(&res.DocID, &res.Text, &res.Score); err != nil {
 			return nil, err
 		}
 		if res.Score >= options.Threshold {
@@ -147,7 +147,7 @@ func (s *pgStore) Search(ctx context.Context, queryEmbedding []float32, options 
 func (s *pgStore) RecencySearch(ctx context.Context, queryEmbedding []float32, options SearchOptions) ([]content.SearchResult, error) {
 	where, args := s.buildWhere(options.Metadata)
 	query := fmt.Sprintf(`
-		SELECT content, 1 - (embedding <=> $1) as score, created_at
+		SELECT doc_id, content, 1 - (embedding <=> $1) as score, created_at
 		FROM %s
 		%%s
 		ORDER BY embedding <=> $1
@@ -172,7 +172,7 @@ func (s *pgStore) RecencySearch(ctx context.Context, queryEmbedding []float32, o
 
 	for rows.Next() {
 		var item intermediate
-		if err := rows.Scan(&item.res.Text, &item.res.Score, &item.ts); err != nil {
+		if err := rows.Scan(&item.res.DocID, &item.res.Text, &item.res.Score, &item.ts); err != nil {
 			return nil, err
 		}
 		if item.res.Score < options.Threshold {

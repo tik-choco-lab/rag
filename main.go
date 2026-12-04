@@ -9,10 +9,13 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/sashabaranov/go-openai"
 	"github.com/tik-choco-lab/rag/internal/config"
 	"github.com/tik-choco-lab/rag/pkg/content"
 	"github.com/tik-choco-lab/rag/pkg/llm"
@@ -98,7 +101,8 @@ func main() {
 
 	queryEmbedding, err := client.CreateEmbedding(ctx, query)
 	if err != nil {
-		log.Fatalf("Query embedding failed: %v", err)
+		fmt.Fprintln(os.Stderr, queryEmbeddingErrorMessage(err))
+		os.Exit(1)
 	}
 
 	searchOpts := store.SearchOptions{
@@ -127,6 +131,37 @@ func main() {
 	}
 
 	fmt.Printf("\nAnswer:\n%s\n", answer)
+}
+
+func queryEmbeddingErrorMessage(err error) string {
+	// Provider errors can include credentials in response bodies or request URLs.
+	message := "Query embedding failed"
+	var apiErr *openai.APIError
+	var requestErr *openai.RequestError
+	var netErr net.Error
+	var status int
+	switch {
+	case errors.As(err, &apiErr):
+		status = apiErr.HTTPStatusCode
+	case errors.As(err, &requestErr):
+		status = requestErr.HTTPStatusCode
+	}
+	if status != 0 {
+		message += fmt.Sprintf(" (HTTP %d)", status)
+	}
+	message += ".\nCheck that api.embedding_model is supported by the provider at api.base_url in config.json.\n" +
+		"If set, OPENAI_EMBEDDING_MODEL and OPENAI_API_BASE_URL override those settings."
+
+	switch status {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
+		http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		message += "\nWait briefly, then retry the same command."
+	default:
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			message += "\nThe request timed out. Wait briefly, then retry the same command."
+		}
+	}
+	return message
 }
 
 func printSearchResults(out io.Writer, results []content.SearchResult) bool {

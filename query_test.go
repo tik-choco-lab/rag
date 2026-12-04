@@ -94,6 +94,10 @@ func TestQueryEmbeddingCLI(t *testing.T) {
 				return
 			}
 			if status == http.StatusOK {
+				const storeLine = "Using JSON Store"
+				if strings.Contains(stdout.String(), storeLine) || !strings.Contains(stderr.String(), storeLine+"\n") {
+					t.Fatalf("expected store selection only on stderr\nstdout: %s\nstderr: %s", &stdout, &stderr)
+				}
 				if strings.Contains(stderr.String(), "Stub answer") ||
 					strings.Contains(stdout.String(), "Preparing document...") ||
 					strings.Contains(stdout.String(), "Generating answer...") {

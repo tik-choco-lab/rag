@@ -56,6 +56,12 @@ func runCLI(timeout time.Duration) int {
 		return 1
 	}
 
+	metadata, err := documentMetadata(opts.File)
+	if err != nil {
+		log.Print(err)
+		return 1
+	}
+
 	cfg, err := config.LoadConfig(configPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, missingConfigMessage(configPath, err))
@@ -93,11 +99,6 @@ func runCLI(timeout time.Duration) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-
-	metadata := map[string]string{
-		"version": "v1.0",
-		"date":    "2024-02-04",
-	}
 
 	fmt.Fprintln(os.Stderr, "Preparing document...")
 	err = dataStore.AddDocument(ctx, opts.File, rawText, metadata, cfg.Chunk.Size, cfg.Chunk.Overlap, client.CreateEmbeddings)
@@ -286,6 +287,17 @@ func lineAndColumn(data []byte, offset int64) (int, int) {
 		}
 	}
 	return line, col
+}
+
+func documentMetadata(path string) (map[string]string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read document modification time: %w", err)
+	}
+	return map[string]string{
+		"version": "v1.0",
+		"date":    info.ModTime().UTC().Format(time.RFC3339Nano),
+	}, nil
 }
 
 // readDocument reads the document to index. When the file does not exist, the

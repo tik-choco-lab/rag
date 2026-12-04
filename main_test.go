@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -8,9 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tik-choco-lab/rag/internal/config"
 	"github.com/tik-choco-lab/rag/pkg/content"
+	"github.com/tik-choco-lab/rag/pkg/store"
 )
 
 func TestBuildPostgresDSN(t *testing.T) {
@@ -191,6 +194,65 @@ func TestPostgresInitErrorMessage(t *testing.T) {
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message missing %q:\n%s", want, msg)
+		}
+	}
+}
+
+func TestJSONRecencySearchUsesFileModificationTime(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	storePath := filepath.Join(dir, "store.json")
+	dataStore := store.NewJSONStore(storePath)
+	newerPath := filepath.Join(dir, "newer.txt")
+	olderPath := filepath.Join(dir, "older.txt")
+	newerTime := time.Date(2025, time.April, 2, 12, 0, 0, 0, time.UTC)
+
+	for _, doc := range []struct {
+		path      string
+		modTime   time.Time
+		embedding []float32
+	}{
+		{newerPath, newerTime, []float32{0.9, 0.1}},
+		{olderPath, newerTime.Add(-48 * time.Hour), []float32{1, 0}},
+	} {
+		if err := os.WriteFile(doc.path, []byte("A short passage."), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(doc.path, doc.modTime, doc.modTime); err != nil {
+			t.Fatal(err)
+		}
+		rawText, err := readDocument(doc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		metadata, err := documentMetadata(doc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		embed := func(context.Context, []string) ([][]float32, error) {
+			return [][]float32{doc.embedding}, nil
+		}
+		if err := dataStore.AddDocument(ctx, doc.path, rawText, metadata, 100, 0, embed); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	dataStore = store.NewJSONStore(storePath)
+	options := store.SearchOptions{TopK: 2, Metadata: map[string]string{"version": "v1.0"}}
+	for _, check := range []struct {
+		weight float32
+		first  string
+	}{
+		{0, olderPath},
+		{0.5, newerPath},
+	} {
+		options.RecencyWeight = check.weight
+		results, err := dataStore.RecencySearch(ctx, []float32{1, 0}, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(results) != 2 || results[0].DocID != check.first {
+			t.Errorf("recency weight %g: got %v, want two results with %s first", check.weight, results, check.first)
 		}
 	}
 }

@@ -74,7 +74,13 @@ func (s *pgStore) AddDocument(ctx context.Context, docID string, text string, me
 	query := fmt.Sprintf("SELECT id FROM %s WHERE doc_id = $1 AND hash = $2 LIMIT 1", s.tableName)
 	err := s.db.QueryRowContext(ctx, query, docID, newHash).Scan(&existingID)
 	if err == nil {
-		return nil
+		if date := metadata["date"]; date != "" {
+			query := fmt.Sprintf(`UPDATE %s
+				SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('date', $3::text)
+				WHERE doc_id = $1 AND hash = $2 AND metadata->>'date' IS DISTINCT FROM $3::text`, s.tableName)
+			_, err = s.db.ExecContext(ctx, query, docID, newHash, date)
+		}
+		return err
 	}
 
 	if err := s.DeleteDocument(ctx, docID); err != nil {
@@ -147,7 +153,7 @@ func (s *pgStore) Search(ctx context.Context, queryEmbedding []float32, options 
 func (s *pgStore) RecencySearch(ctx context.Context, queryEmbedding []float32, options SearchOptions) ([]content.SearchResult, error) {
 	where, args := s.buildWhere(options.Metadata)
 	query := fmt.Sprintf(`
-		SELECT doc_id, content, 1 - (embedding <=> $1) as score, created_at
+		SELECT doc_id, content, 1 - (embedding <=> $1) as score, created_at, COALESCE(metadata->>'date', '')
 		FROM %s
 		%%s
 		ORDER BY embedding <=> $1
@@ -168,30 +174,31 @@ func (s *pgStore) RecencySearch(ctx context.Context, queryEmbedding []float32, o
 	}
 
 	var samples []intermediate
-	var maxTS, minTS int64
+	var newest, oldest time.Time
 
 	for rows.Next() {
 		var item intermediate
-		if err := rows.Scan(&item.res.DocID, &item.res.Text, &item.res.Score, &item.ts); err != nil {
+		var date string
+		if err := rows.Scan(&item.res.DocID, &item.res.Text, &item.res.Score, &item.ts, &date); err != nil {
 			return nil, err
 		}
 		if item.res.Score < options.Threshold {
 			continue
 		}
+		item.ts = documentTime(date, item.ts)
+		if len(samples) == 0 || item.ts.After(newest) {
+			newest = item.ts
+		}
+		if len(samples) == 0 || item.ts.Before(oldest) {
+			oldest = item.ts
+		}
 		samples = append(samples, item)
-		ts := item.ts.Unix()
-		if ts > maxTS {
-			maxTS = ts
-		}
-		if minTS == 0 || ts < minTS {
-			minTS = ts
-		}
 	}
 
 	for i := range samples {
 		timeScore := float32(0)
-		if maxTS != minTS {
-			timeScore = float32(samples[i].ts.Unix()-minTS) / float32(maxTS-minTS)
+		if span := newest.Sub(oldest).Seconds(); span > 0 {
+			timeScore = float32(samples[i].ts.Sub(oldest).Seconds() / span)
 		}
 		samples[i].res.Score = (1.0-options.RecencyWeight)*samples[i].res.Score + options.RecencyWeight*timeScore
 	}

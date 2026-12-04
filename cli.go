@@ -17,6 +17,7 @@ const (
 type cliOptions struct {
 	Query string
 	File  string
+	Demo  bool
 }
 
 // parseArgs parses command-line arguments (without the program name).
@@ -35,9 +36,11 @@ func parseArgs(name string, args []string, output io.Writer) (cliOptions, error)
 	fs.StringVar(&opts.Query, "query", defaultQuery, queryUsage)
 	fs.StringVar(&opts.File, "f", defaultFile, fileUsage+" (shorthand for -file)")
 	fs.StringVar(&opts.File, "file", defaultFile, fileUsage)
+	fs.BoolVar(&opts.Demo, "demo", false, "show local retrieval with a bundled document and question")
 
 	fs.Usage = func() {
 		fmt.Fprintf(output, "Usage: %s [-q question] [-f file]\n\n", name)
+		fmt.Fprintf(output, "Run the offline demo with %s --demo.\n\n", name)
 		fmt.Fprintf(output, "Indexes a text document and answers a question about it.\n\n")
 		fmt.Fprintf(output, "Example:\n  %s -f notes.txt -q \"What are the main points?\"\n\nOptions:\n", name)
 		fs.PrintDefaults()
@@ -49,6 +52,9 @@ func parseArgs(name string, args []string, output io.Writer) (cliOptions, error)
 	if fs.NArg() > 0 {
 		fs.Usage()
 		return cliOptions{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	}
+	if opts.Demo {
+		return opts, nil
 	}
 	if strings.TrimSpace(opts.Query) == "" {
 		return cliOptions{}, errors.New("question must not be empty (use -q)")

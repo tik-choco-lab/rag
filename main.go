@@ -37,6 +37,11 @@ func main() {
 		os.Exit(2)
 	}
 
+	if opts.Demo {
+		printDemo(os.Stdout)
+		return
+	}
+
 	rawText, err := readDocument(opts.File)
 	if err != nil {
 		log.Fatal(err)

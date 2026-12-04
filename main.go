@@ -67,9 +67,9 @@ func main() {
 	}
 	ctx := context.Background()
 
-	rawText, err := content.ReadTextFile(opts.File)
+	rawText, err := readDocument(opts.File)
 	if err != nil {
-		log.Fatalf("Failed to read file: %v", err)
+		log.Fatal(err)
 	}
 
 	metadata := map[string]string{
@@ -128,6 +128,27 @@ func missingAPIKeyMessage() string {
 	return "Error: OpenAI API key is missing.\n" +
 		"Set it in your shell with: export OPENAI_API_KEY=\"YOUR_API_KEY\"\n" +
 		"Or set api.api_key in config.json. See config.example.json for the format."
+}
+
+// readDocument reads the document to index. When the file does not exist, the
+// error names the absolute path that was checked and explains how to pass a
+// different file. The original error stays wrapped for errors.Is checks.
+func readDocument(path string) (string, error) {
+	text, err := content.ReadTextFile(path)
+	if err == nil {
+		return text, nil
+	}
+	if os.IsNotExist(err) {
+		absPath, absErr := filepath.Abs(path)
+		if absErr != nil {
+			absPath = path
+		}
+		return "", fmt.Errorf("Failed to read file: %w\n"+
+			"  Looked for the document at %s, but it does not exist.\n"+
+			"  Run the command from the directory that contains %s, or pass the document explicitly with -f <path> (for example: -f notes.txt).",
+			err, absPath, filepath.Base(path))
+	}
+	return "", fmt.Errorf("Failed to read file: %w", err)
 }
 
 func buildPrompt(results []content.SearchResult, query string) string {

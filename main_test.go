@@ -12,6 +12,18 @@ import (
 	"github.com/tik-choco-lab/rag/internal/config"
 )
 
+func TestPrintSearchResultsEmpty(t *testing.T) {
+	var out strings.Builder
+	if printSearchResults(&out, nil) {
+		t.Fatal("empty search results should skip chat")
+	}
+	for _, want := range []string{"No passages matched", "retrieval.threshold", "rephrasing"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("empty search message %q should contain %q", out.String(), want)
+		}
+	}
+}
+
 func TestReadDocumentMissingFile(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing.txt")
 

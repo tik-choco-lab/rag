@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -113,14 +114,8 @@ func main() {
 		log.Fatalf("Search failed: %v", err)
 	}
 
-	fmt.Println("\n--- Search Results ---")
-	for _, res := range results {
-		r := []rune(res.Text)
-		l := searchSliceLen
-		if len(r) < l {
-			l = len(r)
-		}
-		fmt.Printf("[Score: %.4f] %s...\n", res.Score, string(r[:l]))
+	if !printSearchResults(os.Stdout, results) {
+		return
 	}
 
 	answer, err := client.Chat(ctx, buildPrompt(results, query))
@@ -129,6 +124,24 @@ func main() {
 	}
 
 	fmt.Printf("\nAnswer:\n%s\n", answer)
+}
+
+func printSearchResults(out io.Writer, results []content.SearchResult) bool {
+	if len(results) == 0 {
+		fmt.Fprintln(out, "\nNo passages matched your question. Try lowering retrieval.threshold or rephrasing your question.")
+		return false
+	}
+
+	fmt.Fprintln(out, "\n--- Search Results ---")
+	for _, res := range results {
+		r := []rune(res.Text)
+		l := searchSliceLen
+		if len(r) < l {
+			l = len(r)
+		}
+		fmt.Fprintf(out, "[Score: %.4f] %s...\n", res.Score, string(r[:l]))
+	}
+	return true
 }
 
 func missingAPIKeyMessage() string {
@@ -215,10 +228,6 @@ func readDocument(path string) (string, error) {
 }
 
 func buildPrompt(results []content.SearchResult, query string) string {
-	if len(results) == 0 {
-		return fmt.Sprintf("資料が見つかりませんでした。以下の質問にあなたの知識で答えてください。\n\n# 質問\n%s", query)
-	}
-
 	var contextText string
 	for _, res := range results {
 		contextText += res.Text + "\n---\n"

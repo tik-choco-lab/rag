@@ -1,0 +1,33 @@
+{
+    "_comment": "Copy this file to config.json and fill in your values. Keys starting with '_comment' are ignored. Environment variables (OPENAI_API_KEY, OPENAI_API_BASE_URL, OPENAI_MODEL, OPENAI_EMBEDDING_MODEL, POSTGRES_*) override the values below.",
+    "api": {
+        "_comment": "OpenAI-compatible API. Leave base_url empty to use the default OpenAI endpoint, or point it at a compatible server.",
+        "api_key": "YOUR_API_KEY",
+        "base_url": "",
+        "model": "gpt-4o-mini",
+        "embedding_model": "text-embedding-3-small"
+    },
+    "store_type": "json",
+    "_comment_store_type": "\"json\" (default) stores documents in a local file. Set to \"postgres\" to use the postgres section below.",
+    "postgres": {
+        "_comment": "Only used when store_type is \"postgres\".",
+        "host": "localhost",
+        "port": 5432,
+        "user": "postgres",
+        "password": "your_password",
+        "dbname": "rag_db",
+        "sslmode": "disable"
+    },
+    "chunk": {
+        "_comment": "Document splitting: chunk length and the overlap between consecutive chunks.",
+        "size": 500,
+        "overlap": 50
+    },
+    "retrieval": {
+        "_comment": "top_k: results to return. threshold: minimum similarity. mmr_lambda: relevance vs. diversity (0-1). recency_weight: boost for newer documents (0-1).",
+        "top_k": 5,
+        "threshold": 0.1,
+        "mmr_lambda": 0.5,
+        "recency_weight": 0.2
+    }
+}

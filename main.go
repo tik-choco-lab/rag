@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -36,11 +38,16 @@ func main() {
 
 	cfg, err := config.LoadConfig(configPath)
 	if err != nil {
-		log.Fatalf("Failed to load config: %v", err)
+		fmt.Fprintln(os.Stderr, missingConfigMessage(configPath, err))
+		os.Exit(1)
 	}
 
 	if cfg.API.APIKey == "" {
 		fmt.Fprintln(os.Stderr, missingAPIKeyMessage())
+		if _, statErr := os.Stat(configPath); errors.Is(statErr, fs.ErrNotExist) {
+			fmt.Fprintln(os.Stderr)
+			fmt.Fprintln(os.Stderr, missingConfigMessage(configPath, statErr))
+		}
 		os.Exit(1)
 	}
 
@@ -128,6 +135,62 @@ func missingAPIKeyMessage() string {
 	return "Error: OpenAI API key is missing.\n" +
 		"Set it in your shell with: export OPENAI_API_KEY=\"YOUR_API_KEY\"\n" +
 		"Or set api.api_key in config.json. See config.example.json for the format."
+}
+
+// missingConfigMessage explains a config file problem and points to the
+// example config shipped next to it. It covers a missing file and a file that
+// is not valid JSON (reporting the line and column when they can be found).
+func missingConfigMessage(path string, err error) string {
+	example := filepath.Join(filepath.Dir(path), "config.example.json")
+	copyCmd := fmt.Sprintf("cp %s %s", example, path)
+
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Sprintf("Config file %s was not found.\n"+
+			"Create it from the example with: %s\n"+
+			"Then set api.api_key in it (or export OPENAI_API_KEY).", path, copyCmd)
+	}
+
+	var offset int64 = -1
+	var syntaxErr *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &syntaxErr):
+		offset = syntaxErr.Offset
+	case errors.As(err, &typeErr):
+		offset = typeErr.Offset
+	}
+
+	where := ""
+	if offset > 0 {
+		if data, readErr := os.ReadFile(path); readErr == nil {
+			// The offset counts the offending byte itself; point at that byte.
+			line, col := lineAndColumn(data, offset-1)
+			where = fmt.Sprintf(" (line %d, column %d)", line, col)
+		}
+	}
+
+	return fmt.Sprintf("Error: config file %s is not valid%s: %v\n"+
+		"Fix it using %s as a reference, or start over with: %s", path, where, err, example, copyCmd)
+}
+
+// lineAndColumn returns the 1-based line and column of the byte at index offset.
+func lineAndColumn(data []byte, offset int64) (int, int) {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > int64(len(data)) {
+		offset = int64(len(data))
+	}
+	line, col := 1, 1
+	for _, b := range data[:offset] {
+		if b == '\n' {
+			line++
+			col = 1
+		} else {
+			col++
+		}
+	}
+	return line, col
 }
 
 // readDocument reads the document to index. When the file does not exist, the

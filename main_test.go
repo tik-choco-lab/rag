@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,6 +16,34 @@ import (
 	"github.com/tik-choco-lab/rag/pkg/content"
 	"github.com/tik-choco-lab/rag/pkg/store"
 )
+
+func TestRunCLIMissingDocument(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.txt")
+	stderr, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stderr.Close()
+	defer writer.Close()
+
+	originalArgs, originalStderr := os.Args, os.Stderr
+	t.Cleanup(func() {
+		os.Args, os.Stderr = originalArgs, originalStderr
+	})
+	os.Args, os.Stderr = []string{"rag", "-f", path}, writer
+
+	exitCode := runCLI(time.Second)
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	output, err := io.ReadAll(stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exitCode != 1 || !strings.HasPrefix(string(output), "Error: Failed to read file:") {
+		t.Fatalf("runCLI returned %d with stderr %q, want exit 1 and an error without a timestamp", exitCode, output)
+	}
+}
 
 func TestBuildPostgresDSN(t *testing.T) {
 	tests := []struct {

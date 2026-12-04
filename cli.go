@@ -28,7 +28,8 @@ func parseArgs(name string, args []string, output io.Writer) (cliOptions, error)
 	opts := cliOptions{}
 
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(output)
+	// runCLI prints the returned flag error with the CLI error prefix.
+	fs.SetOutput(io.Discard)
 
 	const queryUsage = "question to ask about the document"
 	const fileUsage = "path of the text document to index and search"
@@ -43,7 +44,9 @@ func parseArgs(name string, args []string, output io.Writer) (cliOptions, error)
 		fmt.Fprintf(output, "Run the offline demo with %s --demo.\n\n", name)
 		fmt.Fprintf(output, "Indexes a text document and answers a question about it.\n\n")
 		fmt.Fprintf(output, "Example:\n  %s -f notes.txt -q \"What are the main points?\"\n\nOptions:\n", name)
+		fs.SetOutput(output)
 		fs.PrintDefaults()
+		fs.SetOutput(io.Discard)
 	}
 
 	if err := fs.Parse(args); err != nil {

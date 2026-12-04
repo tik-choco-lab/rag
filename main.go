@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -52,13 +51,13 @@ func runCLI(timeout time.Duration) int {
 
 	rawText, err := readDocument(opts.File)
 	if err != nil {
-		log.Print(err)
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		return 1
 	}
 
 	metadata, err := documentMetadata(opts.File)
 	if err != nil {
-		log.Print(err)
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		return 1
 	}
 
@@ -89,7 +88,7 @@ func runCLI(timeout time.Duration) int {
 		var err error
 		dataStore, err = store.NewPostgresStore(buildPostgresDSN(cfg.Postgres), tableName)
 		if err != nil {
-			log.Print(postgresInitErrorMessage(cfg.Postgres, err))
+			fmt.Fprintf(os.Stderr, "Error: %s\n", postgresInitErrorMessage(cfg.Postgres, err))
 			return 1
 		}
 		fmt.Fprintln(os.Stderr, "Using Postgres Store")
@@ -104,7 +103,7 @@ func runCLI(timeout time.Duration) int {
 	err = dataStore.AddDocument(ctx, opts.File, rawText, metadata, cfg.Chunk.Size, cfg.Chunk.Overlap, client.CreateEmbeddings)
 	if err != nil {
 		if !printStageTimeout("Document preparation", err) {
-			log.Printf("Failed to add document: %v", err)
+			fmt.Fprintf(os.Stderr, "Error: Failed to add document: %v\n", err)
 		}
 		return 1
 	}
@@ -115,7 +114,7 @@ func runCLI(timeout time.Duration) int {
 	queryEmbedding, err := client.CreateEmbedding(ctx, query)
 	if err != nil {
 		if !printStageTimeout("Query embedding", err) {
-			fmt.Fprintln(os.Stderr, queryEmbeddingErrorMessage(err))
+			fmt.Fprintf(os.Stderr, "Error: %s\n", queryEmbeddingErrorMessage(err))
 		}
 		return 1
 	}
@@ -134,7 +133,7 @@ func runCLI(timeout time.Duration) int {
 
 	if err != nil {
 		if !printStageTimeout("Search", err) {
-			log.Printf("Search failed: %v", err)
+			fmt.Fprintf(os.Stderr, "Error: Search failed: %v\n", err)
 		}
 		return 1
 	}
@@ -150,7 +149,7 @@ func runCLI(timeout time.Duration) int {
 		if printStageTimeout("Answer generation", err) {
 			fmt.Fprintln(os.Stderr, passagesHint)
 		} else {
-			fmt.Fprintln(os.Stderr, "Answer generation failed.", passagesHint)
+			fmt.Fprintln(os.Stderr, "Error: Answer generation failed.", passagesHint)
 		}
 		return 1
 	}
@@ -163,7 +162,7 @@ func printStageTimeout(stage string, err error) bool {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}
-	fmt.Fprintf(os.Stderr, "%s timed out. Wait briefly, then retry the same command.\n", stage)
+	fmt.Fprintf(os.Stderr, "Error: %s timed out. Wait briefly, then retry the same command.\n", stage)
 	return true
 }
 
@@ -241,7 +240,7 @@ func missingConfigMessage(path string, err error) string {
 	copyCmd := fmt.Sprintf("cp %s %s", example, path)
 
 	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Sprintf("Config file %s was not found.\n"+
+		return fmt.Sprintf("Error: Config file %s was not found.\n"+
 			"Create it from the example with: %s\n"+
 			"Then set api.api_key in it (or export OPENAI_API_KEY).", path, copyCmd)
 	}

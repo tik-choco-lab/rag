@@ -12,6 +12,30 @@ import (
 	"github.com/tik-choco-lab/rag/internal/config"
 )
 
+func TestBuildPostgresDSN(t *testing.T) {
+	tests := []struct {
+		name     string
+		password string
+		want     string
+	}{
+		{"space", "two words", `host='local host' port='5432' user='reader' password='two words' dbname='team\'s\\ data' sslmode='disable'`},
+		{"quote", "it's", `host='local host' port='5432' user='reader' password='it\'s' dbname='team\'s\\ data' sslmode='disable'`},
+		{"backslash", `end\`, `host='local host' port='5432' user='reader' password='end\\' dbname='team\'s\\ data' sslmode='disable'`},
+		{"empty", "", `host='local host' port='5432' user='reader' password='' dbname='team\'s\\ data' sslmode='disable'`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pg := config.PostgresConfig{
+				Host: "local host", Port: 5432, User: "reader", Password: tt.password,
+				DBName: `team's\ data`, SSLMode: "disable",
+			}
+			if got := buildPostgresDSN(pg); got != tt.want {
+				t.Errorf("buildPostgresDSN() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPrintSearchResultsEmpty(t *testing.T) {
 	var out strings.Builder
 	if printSearchResults(&out, nil) {

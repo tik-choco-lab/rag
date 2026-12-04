@@ -2,11 +2,47 @@ package main
 
 import (
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/tik-choco-lab/rag/internal/config"
 )
+
+func TestReadDocumentMissingFile(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.txt")
+
+	_, err := readDocument(missing)
+	if err == nil {
+		t.Fatal("expected an error for a missing file")
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("error should wrap fs.ErrNotExist: %v", err)
+	}
+	msg := err.Error()
+	for _, want := range []string{missing, "does not exist", "-f <path>"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message missing %q:\n%s", want, msg)
+		}
+	}
+}
+
+func TestReadDocumentExistingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "doc.txt")
+	if err := os.WriteFile(path, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	text, err := readDocument(path)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if text != "hello" {
+		t.Errorf("got %q, want %q", text, "hello")
+	}
+}
 
 func TestMissingAPIKeyMessage(t *testing.T) {
 	msg := missingAPIKeyMessage()

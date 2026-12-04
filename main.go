@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/tik-choco-lab/rag/internal/config"
 	"github.com/tik-choco-lab/rag/pkg/content"
@@ -46,7 +47,7 @@ func main() {
 		var err error
 		dataStore, err = store.NewPostgresStore(connStr, tableName)
 		if err != nil {
-			log.Fatalf("Failed to initialize postgres store: %v", err)
+			log.Fatal(postgresInitErrorMessage(cfg.Postgres, err))
 		}
 		fmt.Println("Using Postgres Store")
 	} else {
@@ -123,4 +124,21 @@ func buildPrompt(results []content.SearchResult, query string) string {
 	}
 
 	return fmt.Sprintf("以下の資料を参考に、質問に答えてください。\n\n# 資料\n%s\n\n# 質問\n%s", contextText, query)
+}
+
+// postgresInitErrorMessage explains a Postgres connection failure, points to the
+// config keys to check, and mentions the JSON store fallback. The password is
+// never included in the message.
+func postgresInitErrorMessage(pg config.PostgresConfig, err error) string {
+	errText := err.Error()
+	if pg.Password != "" {
+		errText = strings.ReplaceAll(errText, pg.Password, "********")
+	}
+
+	return fmt.Sprintf("Failed to initialize postgres store: %s\n"+
+		"  Tried host=%q port=%d user=%q dbname=%q sslmode=%q.\n"+
+		"  Check postgres.host, postgres.port, postgres.user, postgres.password, postgres.dbname and postgres.sslmode in %s\n"+
+		"  (or the POSTGRES_* environment variables, which override them), and make sure the server is running and has the pgvector extension.\n"+
+		"  To continue without Postgres, remove \"store_type\" from %s or set it to \"json\" to use the local JSON store.",
+		errText, pg.Host, pg.Port, pg.User, pg.DBName, pg.SSLMode, configPath, configPath)
 }

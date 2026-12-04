@@ -75,6 +75,9 @@ func TestQueryEmbeddingCLI(t *testing.T) {
 			if strings.Contains(stdout.String()+stderr.String(), queryTestCredential) {
 				t.Fatal("CLI output exposed a credential")
 			}
+			if strings.Contains(stdout.String(), "--- Query:") {
+				t.Errorf("stdout echoed the query heading: %q", stdout.String())
+			}
 			if status == http.StatusNoContent || status == demoTestMode {
 				if strings.Contains(stderr.String(), "Generating answer...") {
 					t.Errorf("unexpected answer generation progress: %s", &stderr)
@@ -134,6 +137,9 @@ func TestQueryEmbeddingCLI(t *testing.T) {
 					}
 				}
 				return
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("expected empty stdout after query embedding failed, got %q", stdout.String())
 			}
 			for _, want := range []string{
 				fmt.Sprintf("Query embedding failed (HTTP %d)", status),

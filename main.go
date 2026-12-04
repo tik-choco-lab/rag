@@ -115,8 +115,6 @@ func runCLI(timeout time.Duration) int {
 	}
 
 	query := opts.Query
-	fmt.Printf("\n--- Query: %s ---\n", query)
-
 	queryEmbedding, err := client.CreateEmbedding(ctx, query)
 	if err != nil {
 		if !printStageTimeout("Query embedding", err) {

@@ -27,7 +27,7 @@ func TestQueryEmbeddingCLI(t *testing.T) {
 		os.Exit(0)
 	}
 
-	for _, status := range []int{http.StatusOK, http.StatusUnauthorized, http.StatusServiceUnavailable} {
+	for _, status := range []int{http.StatusOK, http.StatusNoContent, http.StatusUnauthorized, http.StatusServiceUnavailable} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("A passage for the search results."), 0o600); err != nil {
@@ -48,9 +48,19 @@ func TestQueryEmbeddingCLI(t *testing.T) {
 			if strings.Contains(stdout.String()+stderr.String(), queryTestCredential) {
 				t.Fatal("CLI output exposed a credential")
 			}
+			if status == http.StatusNoContent {
+				if err != nil || !strings.Contains(stdout.String(), "No passages matched") ||
+					strings.Contains(stdout.String(), "Sources:") || strings.Contains(stdout.String(), "Answer:") {
+					t.Fatalf("expected only no-match guidance, got %v\nstdout: %s\nstderr: %s", err, &stdout, &stderr)
+				}
+				return
+			}
 			if status == http.StatusOK {
 				if err != nil || !strings.Contains(stdout.String(), "--- Search Results ---") {
 					t.Fatalf("expected successful search, got %v\nstdout: %s\nstderr: %s", err, &stdout, &stderr)
+				}
+				if !strings.Contains(stdout.String(), "Answer:\nStub answer\n\nSources:\n- notes.txt: A passage for the search results.") {
+					t.Fatalf("expected the answer and its source, got %q", stdout.String())
 				}
 				return
 			}
@@ -86,9 +96,15 @@ func (s *queryTestTransport) RoundTrip(req *http.Request) (*http.Response, error
 	case "/v1/embeddings":
 		s.embeddings++
 		body = `{"data":[{"embedding":[1,0]}]}`
-		if s.embeddings == 2 && s.queryStatus != http.StatusOK {
-			status = s.queryStatus
-			body = fmt.Sprintf(`{"error":{"message":%q}}`, "Rejected credential "+queryTestCredential)
+		if s.embeddings == 2 {
+			switch s.queryStatus {
+			case http.StatusOK:
+			case http.StatusNoContent:
+				body = `{"data":[{"embedding":[0,1]}]}`
+			default:
+				status = s.queryStatus
+				body = fmt.Sprintf(`{"error":{"message":%q}}`, "Rejected credential "+queryTestCredential)
+			}
 		}
 	case "/v1/chat/completions":
 		body = `{"choices":[{"message":{"content":"Stub answer"}}]}`

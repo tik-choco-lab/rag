@@ -130,7 +130,18 @@ func main() {
 		log.Fatalf("Chat failed: %v", err)
 	}
 
-	fmt.Printf("\nAnswer:\n%s\n", answer)
+	printAnswer(os.Stdout, answer, results)
+}
+
+func printAnswer(out io.Writer, answer string, results []content.SearchResult) {
+	fmt.Fprintf(out, "\nAnswer:\n%s\n\nSources:\n", answer)
+	for _, result := range results {
+		excerpt := []rune(result.Text)
+		if len(excerpt) > searchSliceLen {
+			excerpt = append(excerpt[:searchSliceLen:searchSliceLen], '…')
+		}
+		fmt.Fprintf(out, "- %s: %s\n", result.DocID, string(excerpt))
+	}
 }
 
 func queryEmbeddingErrorMessage(err error) string {

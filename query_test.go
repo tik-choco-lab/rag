@@ -19,6 +19,15 @@ import (
 const queryTestCredential = "synthetic-query-test-secret"
 const chatFailureTestMode = -1
 const demoTestMode = -2
+const documentTimeoutTestMode = -3
+const queryTimeoutTestMode = -4
+const chatTimeoutTestMode = -5
+
+var timeoutStages = map[int]string{
+	documentTimeoutTestMode: "Document preparation",
+	queryTimeoutTestMode:    "Query embedding",
+	chatTimeoutTestMode:     "Answer generation",
+}
 
 func TestQueryEmbeddingCLI(t *testing.T) {
 	if mode := os.Getenv("RAG_TEST_QUERY_STATUS"); mode != "" {
@@ -31,11 +40,13 @@ func TestQueryEmbeddingCLI(t *testing.T) {
 		if status == demoTestMode {
 			os.Args = []string{"rag", "--demo"}
 		}
+		if _, ok := timeoutStages[status]; ok {
+			os.Exit(runCLI(100 * time.Millisecond))
+		}
 		main()
-		os.Exit(0)
 	}
 
-	for _, status := range []int{http.StatusOK, http.StatusNoContent, http.StatusUnauthorized, http.StatusServiceUnavailable, chatFailureTestMode, demoTestMode} {
+	for _, status := range []int{http.StatusOK, http.StatusNoContent, http.StatusUnauthorized, http.StatusServiceUnavailable, chatFailureTestMode, demoTestMode, documentTimeoutTestMode, queryTimeoutTestMode, chatTimeoutTestMode} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("A passage for the search results."), 0o600); err != nil {
@@ -99,8 +110,18 @@ func TestQueryEmbeddingCLI(t *testing.T) {
 			if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
 				t.Fatalf("expected exit status 1, got %v", err)
 			}
-			if status == chatFailureTestMode {
-				if !strings.Contains(stderr.String(), "Answer generation failed") {
+			if stage, ok := timeoutStages[status]; ok {
+				for _, want := range []string{stage + " timed out", "retry the same command"} {
+					if !strings.Contains(stderr.String(), want) {
+						t.Errorf("stderr should contain %q, got %q", want, stderr.String())
+					}
+				}
+				if status != chatTimeoutTestMode {
+					return
+				}
+			}
+			if status == chatFailureTestMode || status == chatTimeoutTestMode {
+				if status == chatFailureTestMode && !strings.Contains(stderr.String(), "Answer generation failed") {
 					t.Errorf("expected an answer-generation error, got %q", stderr.String())
 				}
 				for _, want := range []string{"--- Search Results ---", "A passage for the search results."} {
@@ -170,6 +191,11 @@ func (s *queryTestTransport) RoundTrip(req *http.Request) (*http.Response, error
 	switch req.URL.Path {
 	case "/v1/embeddings":
 		s.embeddings++
+		if (s.embeddings == 1 && s.queryStatus == documentTimeoutTestMode) ||
+			(s.embeddings == 2 && s.queryStatus == queryTimeoutTestMode) {
+			<-req.Context().Done()
+			return nil, req.Context().Err()
+		}
 		if s.queryStatus == http.StatusOK && s.embeddings == 1 {
 			if _, err := io.ReadFull(os.Stdin, make([]byte, 1)); err != nil {
 				return nil, err
@@ -178,7 +204,7 @@ func (s *queryTestTransport) RoundTrip(req *http.Request) (*http.Response, error
 		body = `{"data":[{"embedding":[1,0]}]}`
 		if s.embeddings == 2 {
 			switch s.queryStatus {
-			case http.StatusOK, chatFailureTestMode:
+			case http.StatusOK, chatFailureTestMode, chatTimeoutTestMode:
 			case http.StatusNoContent:
 				body = `{"data":[{"embedding":[0,1]}]}`
 			default:
@@ -187,6 +213,10 @@ func (s *queryTestTransport) RoundTrip(req *http.Request) (*http.Response, error
 			}
 		}
 	case "/v1/chat/completions":
+		if s.queryStatus == chatTimeoutTestMode {
+			<-req.Context().Done()
+			return nil, req.Context().Err()
+		}
 		if s.queryStatus == http.StatusOK {
 			if _, err := io.ReadFull(os.Stdin, make([]byte, 1)); err != nil {
 				return nil, err

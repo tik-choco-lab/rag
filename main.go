@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/sashabaranov/go-openai"
 	"github.com/tik-choco-lab/rag/internal/config"
@@ -31,29 +32,34 @@ const (
 )
 
 func main() {
+	os.Exit(runCLI(2 * time.Minute))
+}
+
+func runCLI(timeout time.Duration) int {
 	opts, err := parseArgs(filepath.Base(os.Args[0]), os.Args[1:], os.Stderr)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			os.Exit(0)
+			return 0
 		}
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(2)
+		return 2
 	}
 
 	if opts.Demo {
 		printDemo(os.Stdout)
-		return
+		return 0
 	}
 
 	rawText, err := readDocument(opts.File)
 	if err != nil {
-		log.Fatal(err)
+		log.Print(err)
+		return 1
 	}
 
 	cfg, err := config.LoadConfig(configPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, missingConfigMessage(configPath, err))
-		os.Exit(1)
+		return 1
 	}
 
 	if cfg.API.APIKey == "" {
@@ -62,7 +68,7 @@ func main() {
 			fmt.Fprintln(os.Stderr)
 			fmt.Fprintln(os.Stderr, missingConfigMessage(configPath, statErr))
 		}
-		os.Exit(1)
+		return 1
 	}
 
 	client := llm.NewOpenAIClient(llm.Config{
@@ -77,14 +83,16 @@ func main() {
 		var err error
 		dataStore, err = store.NewPostgresStore(buildPostgresDSN(cfg.Postgres), tableName)
 		if err != nil {
-			log.Fatal(postgresInitErrorMessage(cfg.Postgres, err))
+			log.Print(postgresInitErrorMessage(cfg.Postgres, err))
+			return 1
 		}
 		fmt.Println("Using Postgres Store")
 	} else {
 		dataStore = store.NewJSONStore(dbPath)
 		fmt.Println("Using JSON Store")
 	}
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 
 	metadata := map[string]string{
 		"version": "v1.0",
@@ -94,7 +102,10 @@ func main() {
 	fmt.Fprintln(os.Stderr, "Preparing document...")
 	err = dataStore.AddDocument(ctx, opts.File, rawText, metadata, cfg.Chunk.Size, cfg.Chunk.Overlap, client.CreateEmbeddings)
 	if err != nil {
-		log.Fatalf("Failed to add document: %v", err)
+		if !printStageTimeout("Document preparation", err) {
+			log.Printf("Failed to add document: %v", err)
+		}
+		return 1
 	}
 
 	query := opts.Query
@@ -102,8 +113,10 @@ func main() {
 
 	queryEmbedding, err := client.CreateEmbedding(ctx, query)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, queryEmbeddingErrorMessage(err))
-		os.Exit(1)
+		if !printStageTimeout("Query embedding", err) {
+			fmt.Fprintln(os.Stderr, queryEmbeddingErrorMessage(err))
+		}
+		return 1
 	}
 
 	searchOpts := store.SearchOptions{
@@ -119,21 +132,38 @@ func main() {
 	results, err := dataStore.RecencySearch(ctx, queryEmbedding, searchOpts)
 
 	if err != nil {
-		log.Fatalf("Search failed: %v", err)
+		if !printStageTimeout("Search", err) {
+			log.Printf("Search failed: %v", err)
+		}
+		return 1
 	}
 
 	if !printSearchResults(os.Stdout, results) {
-		return
+		return 0
 	}
 
 	fmt.Fprintln(os.Stderr, "Generating answer...")
 	answer, err := client.Chat(ctx, buildPrompt(results, query))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "Answer generation failed. You can still review the matched passages in Search Results.")
-		os.Exit(1)
+		const passagesHint = "You can still review the matched passages in Search Results."
+		if printStageTimeout("Answer generation", err) {
+			fmt.Fprintln(os.Stderr, passagesHint)
+		} else {
+			fmt.Fprintln(os.Stderr, "Answer generation failed.", passagesHint)
+		}
+		return 1
 	}
 
 	printAnswer(os.Stdout, answer, results)
+	return 0
+}
+
+func printStageTimeout(stage string, err error) bool {
+	if !errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	fmt.Fprintf(os.Stderr, "%s timed out. Wait briefly, then retry the same command.\n", stage)
+	return true
 }
 
 func printAnswer(out io.Writer, answer string, results []content.SearchResult) {

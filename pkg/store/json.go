@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"slices"
 	"time"
@@ -42,14 +43,32 @@ func (s *jsonStore) AddDocument(ctx context.Context, docID string, text string, 
 	cleanText := content.CleanText(text)
 	newHash := content.CalculateHash(cleanText)
 
+	var changed []int
 	duplicate := false
-	for _, r := range s.records {
+	for i, r := range s.records {
 		if r.DocID == docID && r.Hash == newHash {
 			duplicate = true
-			break
+			if date := metadata["date"]; date != "" && date != r.Metadata["date"] {
+				changed = append(changed, i)
+			}
 		}
 	}
 	if duplicate {
+		if len(changed) == 0 {
+			return nil
+		}
+		previous := s.records
+		s.records = slices.Clone(previous)
+		for _, i := range changed {
+			meta := make(map[string]string, len(s.records[i].Metadata)+1)
+			maps.Copy(meta, s.records[i].Metadata)
+			meta["date"] = metadata["date"]
+			s.records[i].Metadata = meta
+		}
+		if err := s.save(); err != nil {
+			s.records = previous
+			return err
+		}
 		return nil
 	}
 
@@ -108,17 +127,20 @@ func (s *jsonStore) Search(ctx context.Context, queryEmbedding []float32, option
 
 func (s *jsonStore) RecencySearch(ctx context.Context, queryEmbedding []float32, options SearchOptions) ([]content.SearchResult, error) {
 	var filtered []record
-	var maxTS, minTS int64
+	var newest, oldest time.Time
+	var dates []time.Time
 
 	for _, r := range s.records {
 		if s.matchMetadata(r.Metadata, options.Metadata) {
+			date := documentTime(r.Metadata["date"], time.Unix(r.CreatedAt, 0))
+			if len(filtered) == 0 || date.After(newest) {
+				newest = date
+			}
+			if len(filtered) == 0 || date.Before(oldest) {
+				oldest = date
+			}
 			filtered = append(filtered, r)
-			if r.CreatedAt > maxTS {
-				maxTS = r.CreatedAt
-			}
-			if minTS == 0 || r.CreatedAt < minTS {
-				minTS = r.CreatedAt
-			}
+			dates = append(dates, date)
 		}
 	}
 
@@ -140,8 +162,8 @@ func (s *jsonStore) RecencySearch(ctx context.Context, queryEmbedding []float32,
 		results[i].DocID = source.DocID
 
 		timeScore := float32(0)
-		if maxTS != minTS {
-			timeScore = float32(source.CreatedAt-minTS) / float32(maxTS-minTS)
+		if span := newest.Sub(oldest).Seconds(); span > 0 {
+			timeScore = float32(dates[results[i].ChunkIndex].Sub(oldest).Seconds() / span)
 		}
 
 		results[i].Score = (1.0-options.RecencyWeight)*results[i].Score + options.RecencyWeight*timeScore

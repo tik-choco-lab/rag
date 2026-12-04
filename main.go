@@ -127,7 +127,8 @@ func main() {
 
 	answer, err := client.Chat(ctx, buildPrompt(results, query))
 	if err != nil {
-		log.Fatalf("Chat failed: %v", err)
+		fmt.Fprintln(os.Stderr, "Answer generation failed. You can still review the matched passages in Search Results.")
+		os.Exit(1)
 	}
 
 	printAnswer(os.Stdout, answer, results)

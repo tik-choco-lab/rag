@@ -91,6 +91,7 @@ func main() {
 		"date":    "2024-02-04",
 	}
 
+	fmt.Fprintln(os.Stderr, "Preparing document...")
 	err = dataStore.AddDocument(ctx, opts.File, rawText, metadata, cfg.Chunk.Size, cfg.Chunk.Overlap, client.CreateEmbeddings)
 	if err != nil {
 		log.Fatalf("Failed to add document: %v", err)
@@ -125,6 +126,7 @@ func main() {
 		return
 	}
 
+	fmt.Fprintln(os.Stderr, "Generating answer...")
 	answer, err := client.Chat(ctx, buildPrompt(results, query))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Answer generation failed. You can still review the matched passages in Search Results.")

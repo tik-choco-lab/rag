@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,10 +13,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const queryTestCredential = "synthetic-query-test-secret"
 const chatFailureTestMode = -1
+const demoTestMode = -2
 
 func TestQueryEmbeddingCLI(t *testing.T) {
 	if mode := os.Getenv("RAG_TEST_QUERY_STATUS"); mode != "" {
@@ -24,18 +28,23 @@ func TestQueryEmbeddingCLI(t *testing.T) {
 		}
 		http.DefaultTransport = &queryTestTransport{queryStatus: status}
 		os.Args = []string{"rag", "-f", "notes.txt", "-q", "What is in the document?"}
+		if status == demoTestMode {
+			os.Args = []string{"rag", "--demo"}
+		}
 		main()
 		os.Exit(0)
 	}
 
-	for _, status := range []int{http.StatusOK, http.StatusNoContent, http.StatusUnauthorized, http.StatusServiceUnavailable, chatFailureTestMode} {
+	for _, status := range []int{http.StatusOK, http.StatusNoContent, http.StatusUnauthorized, http.StatusServiceUnavailable, chatFailureTestMode, demoTestMode} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("A passage for the search results."), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			var stdout, stderr bytes.Buffer
-			cmd := exec.Command(os.Args[0], "-test.run=^TestQueryEmbeddingCLI$")
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestQueryEmbeddingCLI$")
 			cmd.Dir = dir
 			cmd.Env = append(os.Environ(),
 				"RAG_TEST_QUERY_STATUS="+strconv.Itoa(status),
@@ -44,10 +53,27 @@ func TestQueryEmbeddingCLI(t *testing.T) {
 				"OPENAI_MODEL=test-chat",
 				"OPENAI_EMBEDDING_MODEL=test-embedding",
 			)
-			cmd.Stdout, cmd.Stderr = &stdout, &stderr
-			err := cmd.Run()
+			cmd.Stdout = &stdout
+			var err error
+			if status == http.StatusOK {
+				runWithProgressChecks(t, cmd, &stderr)
+			} else {
+				cmd.Stderr = &stderr
+				err = cmd.Run()
+			}
 			if strings.Contains(stdout.String()+stderr.String(), queryTestCredential) {
 				t.Fatal("CLI output exposed a credential")
+			}
+			if status == http.StatusNoContent || status == demoTestMode {
+				if strings.Contains(stderr.String(), "Generating answer...") {
+					t.Errorf("unexpected answer generation progress: %s", &stderr)
+				}
+			}
+			if status == demoTestMode {
+				if err != nil {
+					t.Fatalf("demo failed: %v\nstderr: %s", err, &stderr)
+				}
+				return
 			}
 			if status == http.StatusNoContent {
 				if err != nil || !strings.Contains(stdout.String(), "No passages matched") ||
@@ -57,6 +83,11 @@ func TestQueryEmbeddingCLI(t *testing.T) {
 				return
 			}
 			if status == http.StatusOK {
+				if strings.Contains(stderr.String(), "Stub answer") ||
+					strings.Contains(stdout.String(), "Preparing document...") ||
+					strings.Contains(stdout.String(), "Generating answer...") {
+					t.Fatalf("answer or progress written to the wrong stream\nstdout: %s\nstderr: %s", &stdout, &stderr)
+				}
 				if err != nil || !strings.Contains(stdout.String(), "--- Search Results ---") {
 					t.Fatalf("expected successful search, got %v\nstdout: %s\nstderr: %s", err, &stdout, &stderr)
 				}
@@ -95,6 +126,38 @@ func TestQueryEmbeddingCLI(t *testing.T) {
 	}
 }
 
+func runWithProgressChecks(t *testing.T, cmd *exec.Cmd, stderr *bytes.Buffer) {
+	t.Helper()
+	release, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	progress, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The fake transport waits for one byte before returning from each stage.
+	pending := []string{"Preparing document...", "Generating answer..."}
+	lines := bufio.NewScanner(progress)
+	for lines.Scan() {
+		line := lines.Text()
+		fmt.Fprintln(stderr, line)
+		if len(pending) > 0 && line == pending[0] {
+			if _, err := io.WriteString(release, " "); err != nil {
+				t.Error(err)
+			}
+			pending = pending[1:]
+		}
+	}
+	if err := cmd.Wait(); err != nil || lines.Err() != nil || len(pending) > 0 {
+		t.Fatalf("process: %v, stderr read: %v, missing progress: %q\nstderr: %s", err, lines.Err(), pending, stderr)
+	}
+}
+
 type queryTestTransport struct {
 	queryStatus int
 	embeddings  int
@@ -107,6 +170,11 @@ func (s *queryTestTransport) RoundTrip(req *http.Request) (*http.Response, error
 	switch req.URL.Path {
 	case "/v1/embeddings":
 		s.embeddings++
+		if s.queryStatus == http.StatusOK && s.embeddings == 1 {
+			if _, err := io.ReadFull(os.Stdin, make([]byte, 1)); err != nil {
+				return nil, err
+			}
+		}
 		body = `{"data":[{"embedding":[1,0]}]}`
 		if s.embeddings == 2 {
 			switch s.queryStatus {
@@ -119,6 +187,11 @@ func (s *queryTestTransport) RoundTrip(req *http.Request) (*http.Response, error
 			}
 		}
 	case "/v1/chat/completions":
+		if s.queryStatus == http.StatusOK {
+			if _, err := io.ReadFull(os.Stdin, make([]byte, 1)); err != nil {
+				return nil, err
+			}
+		}
 		if s.queryStatus == chatFailureTestMode {
 			return nil, fmt.Errorf("synthetic chat failure: %s", queryTestCredential)
 		}

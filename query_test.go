@@ -14,6 +14,7 @@ import (
 )
 
 const queryTestCredential = "synthetic-query-test-secret"
+const chatFailureTestMode = -1
 
 func TestQueryEmbeddingCLI(t *testing.T) {
 	if mode := os.Getenv("RAG_TEST_QUERY_STATUS"); mode != "" {
@@ -27,7 +28,7 @@ func TestQueryEmbeddingCLI(t *testing.T) {
 		os.Exit(0)
 	}
 
-	for _, status := range []int{http.StatusOK, http.StatusNoContent, http.StatusUnauthorized, http.StatusServiceUnavailable} {
+	for _, status := range []int{http.StatusOK, http.StatusNoContent, http.StatusUnauthorized, http.StatusServiceUnavailable, chatFailureTestMode} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("A passage for the search results."), 0o600); err != nil {
@@ -67,6 +68,17 @@ func TestQueryEmbeddingCLI(t *testing.T) {
 			if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
 				t.Fatalf("expected exit status 1, got %v", err)
 			}
+			if status == chatFailureTestMode {
+				if !strings.Contains(stderr.String(), "Answer generation failed") {
+					t.Errorf("expected an answer-generation error, got %q", stderr.String())
+				}
+				for _, want := range []string{"--- Search Results ---", "A passage for the search results."} {
+					if !strings.Contains(stdout.String(), want) {
+						t.Errorf("stdout should contain %q, got %q", want, stdout.String())
+					}
+				}
+				return
+			}
 			for _, want := range []string{
 				fmt.Sprintf("Query embedding failed (HTTP %d)", status),
 				"Check that api.embedding_model is supported by the provider at api.base_url",
@@ -98,7 +110,7 @@ func (s *queryTestTransport) RoundTrip(req *http.Request) (*http.Response, error
 		body = `{"data":[{"embedding":[1,0]}]}`
 		if s.embeddings == 2 {
 			switch s.queryStatus {
-			case http.StatusOK:
+			case http.StatusOK, chatFailureTestMode:
 			case http.StatusNoContent:
 				body = `{"data":[{"embedding":[0,1]}]}`
 			default:
@@ -107,6 +119,9 @@ func (s *queryTestTransport) RoundTrip(req *http.Request) (*http.Response, error
 			}
 		}
 	case "/v1/chat/completions":
+		if s.queryStatus == chatFailureTestMode {
+			return nil, fmt.Errorf("synthetic chat failure: %s", queryTestCredential)
+		}
 		body = `{"choices":[{"message":{"content":"Stub answer"}}]}`
 	default:
 		return nil, fmt.Errorf("unexpected request path %q", req.URL.Path)

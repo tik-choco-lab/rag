@@ -45,6 +45,33 @@ func TestRunCLIMissingDocument(t *testing.T) {
 	}
 }
 
+func TestNormalizeStoreType(t *testing.T) {
+	tests := []struct {
+		value   string
+		want    string
+		wantErr string
+	}{
+		{value: "", want: "json"},
+		{value: "json", want: "json"},
+		{value: "JSON", want: "json"},
+		{value: "postgres", want: "postgres"},
+		{value: "Postgres", want: "postgres"},
+		{value: "postgresql", wantErr: `unknown store_type "postgresql". Allowed values are json and postgres (case-insensitive)`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			got, err := normalizeStoreType(tt.value)
+			var gotErr string
+			if err != nil {
+				gotErr = err.Error()
+			}
+			if got != tt.want || gotErr != tt.wantErr {
+				t.Errorf("normalizeStoreType(%q) = (%q, %q), want (%q, %q)", tt.value, got, gotErr, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestBuildPostgresDSN(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -67,6 +67,12 @@ func runCLI(timeout time.Duration) int {
 		return 1
 	}
 
+	storeType, err := normalizeStoreType(cfg.StoreType)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		return 1
+	}
+
 	if cfg.API.APIKey == "" {
 		fmt.Fprintln(os.Stderr, missingAPIKeyMessage())
 		if _, statErr := os.Stat(configPath); errors.Is(statErr, fs.ErrNotExist) {
@@ -84,7 +90,7 @@ func runCLI(timeout time.Duration) int {
 	})
 
 	var dataStore store.Store
-	if cfg.StoreType == "postgres" {
+	if storeType == "postgres" {
 		var err error
 		dataStore, err = store.NewPostgresStore(buildPostgresDSN(cfg.Postgres), tableName)
 		if err != nil {
@@ -156,6 +162,17 @@ func runCLI(timeout time.Duration) int {
 
 	printAnswer(os.Stdout, answer, results)
 	return 0
+}
+
+func normalizeStoreType(value string) (string, error) {
+	switch strings.ToLower(value) {
+	case "", "json":
+		return "json", nil
+	case "postgres":
+		return "postgres", nil
+	default:
+		return "", fmt.Errorf("unknown store_type %q. Allowed values are json and postgres (case-insensitive)", value)
+	}
 }
 
 func printStageTimeout(stage string, err error) bool {

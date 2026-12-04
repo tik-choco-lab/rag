@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -50,6 +51,49 @@ func TestMissingAPIKeyMessage(t *testing.T) {
 		`export OPENAI_API_KEY="YOUR_API_KEY"`,
 		"api.api_key in config.json",
 		"config.example.json",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message missing %q:\n%s", want, msg)
+		}
+	}
+}
+
+func TestMissingConfigMessageNotExist(t *testing.T) {
+	_, statErr := os.Stat(filepath.Join(t.TempDir(), "config.json"))
+	msg := missingConfigMessage("config.json", statErr)
+	for _, want := range []string{
+		"config.json was not found",
+		"cp config.example.json config.json",
+		"api.api_key",
+		"OPENAI_API_KEY",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message missing %q:\n%s", want, msg)
+		}
+	}
+}
+
+func TestMissingConfigMessageSyntaxError(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	data := []byte("{\n  \"api\": {\n    \"model\": \"x\",\n  }\n}\n")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]any
+	err := json.Unmarshal(data, &v)
+	var syntaxErr *json.SyntaxError
+	if !errors.As(err, &syntaxErr) {
+		t.Fatalf("expected a JSON syntax error, got %v", err)
+	}
+
+	msg := missingConfigMessage(path, err)
+	example := filepath.Join(dir, "config.example.json")
+	for _, want := range []string{
+		path + " is not valid",
+		"line 4, column 3",
+		example,
+		"cp " + example + " " + path,
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message missing %q:\n%s", want, msg)

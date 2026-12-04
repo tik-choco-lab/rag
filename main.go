@@ -37,6 +37,11 @@ func main() {
 		os.Exit(2)
 	}
 
+	rawText, err := readDocument(opts.File)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	cfg, err := config.LoadConfig(configPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, missingConfigMessage(configPath, err))
@@ -72,11 +77,6 @@ func main() {
 		fmt.Println("Using JSON Store")
 	}
 	ctx := context.Background()
-
-	rawText, err := readDocument(opts.File)
-	if err != nil {
-		log.Fatal(err)
-	}
 
 	metadata := map[string]string{
 		"version": "v1.0",
@@ -210,6 +210,9 @@ func lineAndColumn(data []byte, offset int64) (int, int) {
 func readDocument(path string) (string, error) {
 	text, err := content.ReadTextFile(path)
 	if err == nil {
+		if strings.TrimSpace(text) == "" {
+			return "", fmt.Errorf("Document %q is empty or contains only whitespace.", path)
+		}
 		return text, nil
 	}
 	if os.IsNotExist(err) {

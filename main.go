@@ -40,7 +40,7 @@ func main() {
 	}
 
 	if cfg.API.APIKey == "" {
-		fmt.Println("Error: OPENAI_API_KEY is not set.")
+		fmt.Fprintln(os.Stderr, missingAPIKeyMessage())
 		os.Exit(1)
 	}
 
@@ -122,6 +122,12 @@ func main() {
 	}
 
 	fmt.Printf("\nAnswer:\n%s\n", answer)
+}
+
+func missingAPIKeyMessage() string {
+	return "Error: OpenAI API key is missing.\n" +
+		"Set it in your shell with: export OPENAI_API_KEY=\"YOUR_API_KEY\"\n" +
+		"Or set api.api_key in config.json. See config.example.json for the format."
 }
 
 func buildPrompt(results []content.SearchResult, query string) string {

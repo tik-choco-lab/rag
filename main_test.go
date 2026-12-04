@@ -8,6 +8,19 @@ import (
 	"github.com/tik-choco-lab/rag/internal/config"
 )
 
+func TestMissingAPIKeyMessage(t *testing.T) {
+	msg := missingAPIKeyMessage()
+	for _, want := range []string{
+		`export OPENAI_API_KEY="YOUR_API_KEY"`,
+		"api.api_key in config.json",
+		"config.example.json",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message missing %q:\n%s", want, msg)
+		}
+	}
+}
+
 func TestPostgresInitErrorMessage(t *testing.T) {
 	pg := config.PostgresConfig{
 		Host:     "db.invalid",

@@ -92,10 +92,10 @@ func runCLI(timeout time.Duration) int {
 			log.Print(postgresInitErrorMessage(cfg.Postgres, err))
 			return 1
 		}
-		fmt.Println("Using Postgres Store")
+		fmt.Fprintln(os.Stderr, "Using Postgres Store")
 	} else {
 		dataStore = store.NewJSONStore(dbPath)
-		fmt.Println("Using JSON Store")
+		fmt.Fprintln(os.Stderr, "Using JSON Store")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()

@@ -61,10 +61,8 @@ func main() {
 
 	var dataStore store.Store
 	if cfg.StoreType == "postgres" {
-		connStr := fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
-			cfg.Postgres.Host, cfg.Postgres.Port, cfg.Postgres.User, cfg.Postgres.Password, cfg.Postgres.DBName, cfg.Postgres.SSLMode)
 		var err error
-		dataStore, err = store.NewPostgresStore(connStr, tableName)
+		dataStore, err = store.NewPostgresStore(buildPostgresDSN(cfg.Postgres), tableName)
 		if err != nil {
 			log.Fatal(postgresInitErrorMessage(cfg.Postgres, err))
 		}
@@ -239,6 +237,13 @@ func buildPrompt(results []content.SearchResult, query string) string {
 // postgresInitErrorMessage explains a Postgres connection failure, points to the
 // config keys to check, and mentions the JSON store fallback. The password is
 // never included in the message.
+func buildPostgresDSN(pg config.PostgresConfig) string {
+	escape := strings.NewReplacer("\\", "\\\\", "'", "\\'")
+	return fmt.Sprintf("host='%s' port='%d' user='%s' password='%s' dbname='%s' sslmode='%s'",
+		escape.Replace(pg.Host), pg.Port, escape.Replace(pg.User), escape.Replace(pg.Password),
+		escape.Replace(pg.DBName), escape.Replace(pg.SSLMode))
+}
+
 func postgresInitErrorMessage(pg config.PostgresConfig, err error) string {
 	errText := err.Error()
 	if pg.Password != "" {
